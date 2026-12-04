@@ -6,6 +6,7 @@
 typedef struct TabItem {
     OSD_Widget_t Widget;
     lv_obj_t* DataObj;
+    bool UsesStart;
 } TabItem_t;
 
 typedef struct TabCollection {

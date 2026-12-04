@@ -1,3 +1,4 @@
+#include "osd_language.h"
 #include "silent.h"
 
 #include "esp_log.h"
@@ -56,7 +57,7 @@ OSD_Result_t SilentMode_Draw(void* arg)
             lv_img_set_src(_Ctx.pImgToggleOffObj, &img_toggle_off);
 
             lv_obj_set_pos(_Ctx.pMsgStateObj, kMsgStateOff_px, kMsgStateY_px);
-            lv_label_set_text_static(_Ctx.pMsgStateObj, "OFF");
+            lv_label_set_text_static(_Ctx.pMsgStateObj, OSD_Text("OFF"));
         }
     }
     else
@@ -68,7 +69,7 @@ OSD_Result_t SilentMode_Draw(void* arg)
             lv_img_set_src(_Ctx.pImgToggleOnObj, &img_toggle_on);
 
             lv_obj_set_pos(_Ctx.pMsgStateObj, kMsgStateOnX_px, kMsgStateY_px);
-            lv_label_set_text_static(_Ctx.pMsgStateObj, "ON");
+            lv_label_set_text_static(_Ctx.pMsgStateObj, OSD_Text("ON"));
         }
     }
 

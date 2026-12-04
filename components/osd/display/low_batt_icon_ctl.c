@@ -1,3 +1,4 @@
+#include "osd_language.h"
 #include "low_batt_icon_ctl.h"
 
 #include "esp_log.h"
@@ -76,7 +77,7 @@ OSD_Result_t LowBattIconCtl_Draw(void* arg)
             lv_obj_set_style_text_align(_Ctx.pOptionTextObj[i], LV_TEXT_ALIGN_CENTER, 0);
             lv_obj_set_width(_Ctx.pOptionTextObj[i], img_option_en.header.w * 0.80);
             lv_obj_add_style(_Ctx.pOptionTextObj[i], OSD_GetStyleTextBlack(), 0);
-            lv_label_set_text(_Ctx.pOptionTextObj[i], OptionText[i]);
+            lv_label_set_text(_Ctx.pOptionTextObj[i], OSD_Text(OptionText[i]));
         }
     }
 

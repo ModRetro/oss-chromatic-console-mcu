@@ -1,3 +1,4 @@
+#include "snapshot.h"
 #include "fpga_rx.h"
 
 #include "battery.h"
@@ -14,6 +15,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "fw.h"
+#include "headphone_volume.h"
 #include "gbc_color_temp.h"
 #include "osd.h"
 #include "pwrmgr.h"
@@ -104,7 +106,13 @@ void FPGA_RxTask(void *arg)
             portMAX_DELAY
         );
 
-        const int32_t ByteCount = uart_read_bytes(UART_NUM_1, pRxBuffer, sizeof(RxBuffer), pdMS_TO_TICKS(10));
+        // Waiting for a full buffer adds one OS tick to every snapshot word.
+        int ByteCount = uart_read_bytes(UART_NUM_1, pRxBuffer, 1, pdMS_TO_TICKS(10));
+        if (ByteCount == 1)
+        {
+            int extra = uart_read_bytes(UART_NUM_1, pRxBuffer + 1, sizeof(RxBuffer) - 1, 0);
+            if (extra > 0) ByteCount += extra;
+        }
 
         if (ByteCount > 0)
         {
@@ -112,7 +120,7 @@ void FPGA_RxTask(void *arg)
             PwrMgr_IdleTimerPet();
         }
 
-        for (size_t i = 0; i < ByteCount; i++)
+        for (int i = 0; i < ByteCount; i++)
         {
             if (ProcessByte(pRxBuffer[i], &Msg))
             {
@@ -195,12 +203,10 @@ static bool ProcessByte(uint8_t NextByte, RxMsg_t *pMsg)
                 if (NextByte == kSysMgmtConsts_HeaderV2Marker)
                 {
                     _eState = kWaitForV2Addr;
-                    FPGA_SetProtoV1(false);
                 }
                 else
                 {
                     _eState = kWaitForFullV1Msg;
-                    FPGA_SetProtoV1(true);
                 }
             }
             break;
@@ -208,9 +214,8 @@ static bool ProcessByte(uint8_t NextByte, RxMsg_t *pMsg)
         case kWaitForFullV1Msg:
             if (NextByte == kSysMgmtConsts_HeaderV1Marker)
             {
-                // We did not receive a complete message. Start over.
-                _eState = kScanForHeaderMarker;
-                BufferIndex = 0;
+                // This marker is also the beginning of the replacement frame.
+                BufferIndex = 1;
                 break;
             }
 
@@ -237,7 +242,7 @@ static bool ProcessByte(uint8_t NextByte, RxMsg_t *pMsg)
             }
             DecodeBuffer[BufferIndex++] = NextByte;
             MsgLen = NextByte;
-            _eState = kWaitForV2Payload;
+            _eState = MsgLen ? kWaitForV2Payload : kWaitForV2CRC;
             break;
         case kWaitForV2Payload:
             DecodeBuffer[BufferIndex++] = NextByte;
@@ -271,12 +276,13 @@ static bool ProcessByte(uint8_t NextByte, RxMsg_t *pMsg)
 
 static void ProcessMessage(const RxMsg_t *const pMsg)
 {
-    if (pMsg == NULL)
+    if (pMsg == NULL || !pMsg->Len)
     {
         return;
     }
 
     // Valid message reconstructed, process the message
+    FPGA_SetProtoV1(pMsg->Header == kSysMgmtConsts_HeaderV1Marker);
     float result;
     uint16_t rxdata;
     if (pMsg->Header == kSysMgmtConsts_HeaderV1Marker)
@@ -290,6 +296,11 @@ static void ProcessMessage(const RxMsg_t *const pMsg)
         rxdata = ((uint16_t)pMsg->Payload[0] << 8 | pMsg->Payload[1]);
     }
 
+    if (pMsg->Addr == 0x0a && pMsg->Header == kSysMgmtConsts_HeaderV2Marker && pMsg->Len == 10)
+    {
+        Snapshot_OnReply(pMsg->Payload);
+        return;
+    }
     switch(pMsg->Addr)
     {
         case kRxCmd_VoltageAA:
@@ -345,14 +356,8 @@ static void ProcessMessage(const RxMsg_t *const pMsg)
             break;
         case kRxCmd_AudioBrightness:
         {
-            uint8_t temp = 127-(rxdata & 0x7F);
-            temp = (uint8_t)(((float)temp)*1.08695652173913f);
-            const float volume = temp > 100 ? 100 : temp;
-            const uint8_t headphone = (rxdata >> 7) & 0x1;
+            HeadphoneVolume_SetWheel(rxdata & 0x7F);
             const uint8_t lcd_brightness = rxdata >> 8;
-
-            (void)volume;
-            (void)headphone;
 
             // Ignore this when the OSD is active since the MCU always has the latest brightness value
             if (OSD_IsVisible() == false)

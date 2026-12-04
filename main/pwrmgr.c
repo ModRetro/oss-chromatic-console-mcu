@@ -1,6 +1,8 @@
+#include "snapshot.h"
 #include "pwrmgr.h"
 
 #include "board.h"
+#include "bt_audio.h"
 #include "button.h"
 #include "driver/gpio.h"
 #include "driver/uart.h"
@@ -66,6 +68,12 @@ void PwrMgr_Task(void *arg)
     {
         if (ulTaskNotifyTake(pdTRUE, portMAX_DELAY))
         {
+            if (BT_Busy() || Snapshot_Busy())
+            {
+                PwrMgr_IdleTimerPet();
+                continue;
+            }
+
             // Pause both tasks to ensure that they finish up any work in progress. Since the Sleep task is of higher priority,
             // the delays below are taken advantage of to permit a context switch.
             FPGA_Tx_Pause();

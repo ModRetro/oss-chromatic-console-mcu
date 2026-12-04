@@ -1,3 +1,4 @@
+#include "osd_language.h"
 #include "gbc_color_temp.h"
 
 #include "line.h"
@@ -94,7 +95,7 @@ OSD_Result_t GBCColorTemp_Draw(void* arg)
         lv_label_set_text_static(_Ctx.pLabelA, "A");
     }
 
-    lv_label_set_text_static(_Ctx.pLabel, kTempLabels[_Ctx.Level]);
+    lv_label_set_text_static(_Ctx.pLabel, OSD_Text(kTempLabels[_Ctx.Level]));
 
     const int32_t barHalfWidth_px = kBarWidth_px / 2;
     const int32_t barsLeftEdgeX_px = kBarOffsetX_px - barHalfWidth_px;
@@ -109,7 +110,7 @@ OSD_Result_t GBCColorTemp_Draw(void* arg)
     lv_obj_set_pos(
         _Ctx.pLabel,
         barsCenterX_px - ((int32_t)lv_obj_get_width(_Ctx.pLabel) / 2),
-        kBarOffsetY_px - 10
+        kBarOffsetY_px - (OSD_IsChinese() ? 12 : 10)
     );
 
     lv_obj_set_pos(

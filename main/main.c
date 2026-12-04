@@ -1,4 +1,6 @@
+#include "snapshot.h"
 #include <stdio.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 
 #include "driver/gpio.h"
@@ -7,6 +9,7 @@
 #include "esp_console.h"
 #include "esp_err.h"
 #include "esp_log.h"
+#include "esp_rom_sys.h"
 #include "esp_timer.h"
 #include "esp_vfs.h"
 #include "esp_vfs_fat.h"
@@ -16,6 +19,10 @@
 #include "lvgl.h"
 #include "gfx.h"
 #include "board.h"
+#include "bt_audio.h"
+#include "headphone_volume.h"
+#include "freertos/semphr.h"
+#include <string.h>
 #include "brightness.h"
 #include "color_correct_lcd.h"
 #include "color_correct_usb.h"
@@ -34,6 +41,7 @@
 #include "mutex.h"
 #include "serial_num.h"
 #include "settings.h"
+#include "language.h"
 #include "silent.h"
 #include "pwrmgr.h"
 
@@ -63,6 +71,8 @@ static void lvglTimerTask(void* param);
 static void send_lines(spi_device_handle_t spi, int ypos, uint16_t *linedata);
 
 static spi_device_handle_t spi;
+static StaticSemaphore_t spi_gate_storage;
+static SemaphoreHandle_t spi_gate;
 static lv_disp_draw_buf_t disp_buf; // contains internal graphic buffer(s) called draw buffer(s)
 static lv_disp_drv_t disp_drv;      // contains callback functions
 static lv_disp_t *disp;
@@ -73,18 +83,149 @@ static lv_disp_t *disp;
 #define PIXELSPERXFER 16*ROWS_PER_XFER_X10
 #define BYTESPERXFER PIXELSPERXFER*2
 
-static void notify_lvgl_flush_ready(spi_transaction_t *pTransaction)
+static _Atomic unsigned pcm_calls, raw_blocks, output_blocks, spi_timeouts, spi_errors, wheel_replies;
+
+static bool has_signal(const uint8_t *data, size_t length)
 {
-    static int rownum = 0;
+    for (size_t i = 0; i < length; ++i)
+        if (data[i]) return true;
+    return false;
+}
 
-    (void)(pTransaction);
+static int report_audio(int argc, char **argv)
+{
+    BTSelection view;
+    BT_GetSelection(0, &view);
+    printf("{\"state\":%d,\"streaming\":%d,\"saved\":%d,\"reconnect\":%d,"
+           "\"wheel\":%d,\"mute\":%d,\"calls\":%u,\"raw\":%u,\"output\":%u,"
+           "\"timeouts\":%u,\"errors\":%u,\"wheel_reads\":%u}\n",
+           view.state, BT_IsStreaming(), view.has_saved, view.auto_reconnect,
+           HeadphoneVolume_GetWheel(), SilentMode_GetState(), pcm_calls, raw_blocks,
+           output_blocks, spi_timeouts, spi_errors, wheel_replies);
+    return 0;
+}
 
-    rownum = rownum + ROWS_PER_XFER_X10;
-    if(rownum >= 1440)
-    {
-        rownum = 0;
-        lv_disp_flush_ready(&disp_drv);
+static int report_snapshot(int argc, char **argv)
+{
+    if (argc == 1) {
+        Snapshot_PrintDiagnostics();
+        return 0;
     }
+    if (argc == 2 && !strcmp(argv[1], "files")) {
+        bool accepted = Snapshot_ListFiles();
+        Snapshot_PrintDiagnostics();
+        return accepted ? 0 : 1;
+    }
+    if (argc == 3 && !strcmp(argv[1], "import")) {
+        if (strlen(argv[2]) != 16 || strspn(argv[2], "0123456789abcdefABCDEF") != 16) goto usage;
+        uint8_t source_id[SNAP_ID_BYTES];
+        for (unsigned i = 0; i < SNAP_ID_BYTES; ++i)
+            if (sscanf(argv[2] + i * 2, "%2hhx", &source_id[i]) != 1) goto usage;
+        bool accepted = Snapshot_Import(source_id);
+        Snapshot_PrintDiagnostics();
+        return accepted ? 0 : 1;
+    }
+    if ((argc == 2 || argc == 3) && !strcmp(argv[1], "save")) {
+        unsigned slot_number = 1;
+        if (argc == 3 && (argv[2][0] < '1' || argv[2][0] >= '1' + SNAP_SLOT_COUNT || argv[2][1] != '\0'))
+            goto usage;
+        if (argc == 3) slot_number = (unsigned)(argv[2][0] - '0');
+        bool accepted = Snapshot_StartSlot(false, slot_number);
+        Snapshot_PrintDiagnostics();
+        return accepted ? 0 : 1;
+    }
+usage:
+    printf("Usage: snapshot [files|save [1|2|3]|import OLD_ID_16HEX]\n");
+    return 1;
+}
+
+// Poll on the same bus as the PCM data. Older FPGA builds leave MISO
+// undriven for this command; only accept a framed and complemented reply.
+static void read_headphone_wheel(void)
+{
+    static int64_t next_poll_us;
+    int64_t now = esp_timer_get_time();
+    if (now < next_poll_us) return;
+    next_poll_us = now + 25000;
+    spi_transaction_ext_t read = {
+        .base = {.cmd = 0x16, .flags = SPI_TRANS_VARIABLE_ADDR |
+                 SPI_TRANS_VARIABLE_DUMMY | SPI_TRANS_USE_RXDATA, .rxlength = 32},
+        .dummy_bits = 7,
+    };
+    if (spi_device_transmit(spi, &read.base) != ESP_OK) return;
+    const uint8_t *p = read.base.rx_data;
+    if (p[0] == 0x57 && p[1] <= 127 && (p[1] ^ p[2]) == 0xff && p[3] == 0xa6) {
+        HeadphoneVolume_SetStreamWheel(p[1]);
+        ++wheel_replies;
+    }
+}
+
+static bool snapshot_spi_transfer(bool read, uint8_t *packet, size_t bytes)
+{
+    // The display can own the bus for a whole 45-transaction refresh. Give
+    // it time to release the mutex even when audio or SD tasks preempt it.
+    if (!packet || !bytes || bytes > 1026 || !spi_gate ||
+        !xSemaphoreTake(spi_gate, pdMS_TO_TICKS(250))) return false;
+    // Let the FPGA observe idle chip select after a cancelled block or
+    // a preceding display/audio transaction on the shared bus.
+    esp_rom_delay_us(1);
+    spi_transaction_ext_t transfer = {
+        .base = {
+            .cmd = read ? 0x17 : 0x18,
+            .flags = SPI_TRANS_VARIABLE_CMD | SPI_TRANS_VARIABLE_ADDR | SPI_TRANS_VARIABLE_DUMMY,
+            .length = read ? 0 : bytes * 8,
+            .rxlength = read ? bytes * 8 : 0,
+            .tx_buffer = read ? NULL : packet,
+            .rx_buffer = read ? packet : NULL,
+        },
+        .command_bits = 11,
+        .address_bits = 0,
+        .dummy_bits = 7,
+    };
+    esp_err_t result = spi_device_transmit(spi, &transfer.base);
+    xSemaphoreGive(spi_gate);
+    if (result != ESP_OK) ESP_LOGE(TAG, "Snapshot SPI: %s", esp_err_to_name(result));
+    return result == ESP_OK;
+}
+
+// One hardware chip select carries both quad OSD writes and standard SPI PCM reads.
+static int32_t read_headphone_audio(uint8_t *data, int32_t size)
+{
+    if (!data || size <= 0) return 0;
+    // Stereo 16-bit frames are atomic on the FPGA.
+    int32_t length = size & ~3;
+    if (length == 0) return 0;
+    ++pcm_calls;
+    if (!xSemaphoreTake(spi_gate, pdMS_TO_TICKS(20))) {
+        ++spi_timeouts;
+        memset(data, 0, length);
+        return length;
+    }
+    read_headphone_wheel();
+    for (int offset = 0; offset < length;) {
+        int chunk = MIN(length - offset, BYTESPERXFER);
+        spi_transaction_ext_t read = {
+            .base = {
+                .cmd = 0x15,
+                .flags = SPI_TRANS_VARIABLE_ADDR | SPI_TRANS_VARIABLE_DUMMY,
+                .rx_buffer = data + offset,
+                .rxlength = chunk * 8,
+            },
+            .address_bits = 0,
+            .dummy_bits = 7,
+        };
+        if (spi_device_transmit(spi, &read.base) != ESP_OK) {
+            ++spi_errors;
+            memset(data + offset, 0, length - offset);
+            break;
+        }
+        offset += chunk;
+    }
+    xSemaphoreGive(spi_gate);
+    if (has_signal(data, length)) ++raw_blocks;
+    HeadphoneVolume_Apply(data, length);
+    if (has_signal(data, length)) ++output_blocks;
+    return length;
 }
 
 static void example_lvgl_flush_cb(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *color_map)
@@ -104,6 +245,7 @@ static void lvglTimerTask(void* param)
     while(1)
     {
         // The task running lv_timer_handler should have lower priority than that running `lv_tick_inc`
+        BT_Service();
         lv_timer_handler();
         vTaskDelay(pdMS_TO_TICKS(30));
     }
@@ -131,17 +273,17 @@ static void send_lines(spi_device_handle_t spi, int ypos, uint16_t *linedata)
         trans[x].addr = x*BYTESPERXFER;
     }
 
-    //Queue all transactions.
-    for (x=0; x<NUMTRANS; x++) {
-        ret=spi_device_queue_trans(spi, &trans[x], portMAX_DELAY);
-        assert(ret==ESP_OK);
+    xSemaphoreTake(spi_gate, portMAX_DELAY);
+    for (x = 0; x < NUMTRANS; ++x) {
+        ret = spi_device_queue_trans(spi, &trans[x], portMAX_DELAY);
+        ESP_ERROR_CHECK(ret);
     }
-
-    return;
-    //When we are here, the SPI driver is busy (in the background) getting the transactions sent. That happens
-    //mostly using DMA, so the CPU doesn't have much to do here. We're not going to wait for the transaction to
-    //finish because we may as well spend the time calculating the next line. When that is done, we can call
-    //send_line_finish, which will wait for the transfers to be done and check their status.
+    spi_transaction_t *finished;
+    for (x = 0; x < NUMTRANS; ++x) {
+        ESP_ERROR_CHECK(spi_device_get_trans_result(spi, &finished, portMAX_DELAY));
+    }
+    xSemaphoreGive(spi_gate);
+    lv_disp_flush_ready(&disp_drv);
 }
 
 static void register_update_callbacks(void)
@@ -168,6 +310,7 @@ static void persist_storage_init(void)
     Button_RegisterCommands();
 
     const fnSettingApply_t fnApplySetting[kNumSettingKeys] = {
+        [kSettingKey_Chinese]          = Language_ApplySetting,
         [kSettingKey_FrameBlend]       = FrameBlend_ApplySetting,
         [kSettingKey_ColorCorrectLCD]  = ColorCorrectLCD_ApplySetting,
         [kSettingKey_ColorCorrectUSB]  = ColorCorrectUSB_ApplySetting,
@@ -230,6 +373,7 @@ static esp_console_dev_uart_config_t ReplHWConfig = ESP_CONSOLE_DEV_UART_CONFIG_
 
 void app_main(void)
 {
+    Snapshot_Init();
     persist_storage_init();
     Mutex_Init();
 
@@ -247,6 +391,10 @@ void app_main(void)
     uart_driver_install(UART_NUM_1, kFPGA_TxConsts_BufferSize, kFPGA_RxConsts_BufferSize, 0, NULL, 0);
     uart_param_config(UART_NUM_1, &uart_config);
     uart_set_pin(UART_NUM_1, PIN_NUM_UART_TO_FPGA, PIN_NUM_UART_FROM_FPGA, -1, -1);
+    // Continuous menu telemetry otherwise batches each snapshot reply behind
+    // the driver's 120-byte RX threshold. Keep the wire protocol unchanged.
+    ESP_ERROR_CHECK(uart_set_rx_full_threshold(UART_NUM_1, 8));
+    ESP_ERROR_CHECK(uart_set_rx_timeout(UART_NUM_1, 1));
 
     gpio_sleep_set_direction(PIN_NUM_UART_FROM_FPGA, GPIO_MODE_INPUT);
     gpio_sleep_set_pull_mode(PIN_NUM_UART_FROM_FPGA, GPIO_PULLUP_ONLY);
@@ -283,13 +431,13 @@ void app_main(void)
         .spics_io_num=PIN_NUM_QSPI_CS,
         .queue_size=NUMTRANS,
         .pre_cb=NULL,
-        .flags=SPI_DEVICE_HALFDUPLEX,
+        .flags=SPI_DEVICE_HALFDUPLEX | SPI_DEVICE_NO_DUMMY,
         .cs_ena_pretrans=3,
         .cs_ena_posttrans=3,
         .command_bits=11,
         .address_bits=32,
         .dummy_bits=3,
-        .post_cb=notify_lvgl_flush_ready
+        .post_cb=NULL
     };
 
     //Initialize the SPI bus
@@ -297,6 +445,10 @@ void app_main(void)
     ESP_ERROR_CHECK(ret);
     ret=spi_bus_add_device(VSPI_HOST, &devcfg, &spi);
     ESP_ERROR_CHECK(ret);
+
+    spi_gate = xSemaphoreCreateMutexStatic(&spi_gate_storage);
+    Snapshot_AttachSPI(snapshot_spi_transfer);
+    BT_AttachAudio(read_headphone_audio, FPGA_Tx_SendSysCtl);
 
     ESP_LOGI(TAG, "Initialize LVGL library");
     lv_init();
@@ -337,6 +489,7 @@ void app_main(void)
 
     Gfx_Start(scr);
 
+    BT_Restore();
     xTaskCreatePinnedToCore(lvglTimerTask, "lvgl Timer", kTimerTask_StackDepth, NULL, 4, NULL, 1);
 
     // Prompt to be printed before each line.
@@ -348,6 +501,10 @@ void app_main(void)
 
     ESP_ERROR_CHECK(esp_console_new_repl_uart(&ReplHWConfig, &ReplConfig, &pRepl));
     esp_console_register_help_command();
+    const esp_console_cmd_t audio_command = {.command = "btaudio", .help = "Read headset and PCM status", .func = report_audio};
+    ESP_ERROR_CHECK(esp_console_cmd_register(&audio_command));
+    const esp_console_cmd_t snapshot_command = {.command = "snapshot", .help = "Read snapshot diagnostics, or save a test snapshot", .func = report_snapshot};
+    ESP_ERROR_CHECK(esp_console_cmd_register(&snapshot_command));
     // All commands must be registered prior to starting the REPL
     ESP_ERROR_CHECK(esp_console_start_repl(pRepl));
 

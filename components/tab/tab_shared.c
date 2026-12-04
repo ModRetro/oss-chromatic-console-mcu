@@ -61,8 +61,11 @@ OSD_Result_t Tab_OnButton(const Button_t Button, const ButtonState_t State, void
     }
 
     // Fall-through to allow additonal A/B/Down/Up behavior to be handled by the current item
+    if (Button == kButton_Start && !pList->pCurrent->UsesStart)
+        return kOSD_Result_Ok;
     switch (Button)
     {
+        case kButton_Start:
         case kButton_A:
         case kButton_B:
         case kButton_Down:
@@ -116,7 +119,7 @@ void Tab_Next(TabCollection_t *const pList)
     sys_dnode_t* pNode = &pList->pCurrent->Widget.Node;
     TabItem_t* pNextItem = (TabItem_t*)sys_dlist_peek_next(&pList->WidgetList, pNode);
 
-    if (pNextItem == NULL) 
+    if (pNextItem == NULL)
     {
         // wrap to start of list
         pNextItem = (TabItem_t*)sys_dlist_peek_head(&pList->WidgetList);
@@ -149,7 +152,7 @@ void Tab_Prev(TabCollection_t *const pList)
     sys_dnode_t* pNode = &pList->pCurrent->Widget.Node;
     TabItem_t* pPrevItem = (TabItem_t*)sys_dlist_peek_prev(&pList->WidgetList, pNode);
 
-    if (pPrevItem == NULL) 
+    if (pPrevItem == NULL)
     {
         // wrap to end of list
         pPrevItem = (TabItem_t*)sys_dlist_peek_tail(&pList->WidgetList);

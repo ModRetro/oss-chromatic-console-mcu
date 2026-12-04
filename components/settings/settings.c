@@ -11,6 +11,7 @@ enum {
 
 // NVS key strings used to RW into the key store. Do not change!
 static const char* NVS_KeyStr[kNumSettingKeys] = {
+    [kSettingKey_Chinese]          = "osd_chinese",
     [kSettingKey_FrameBlend]       = "frame_blending",
     [kSettingKey_ColorCorrectLCD]  = "cc_lcd",
     [kSettingKey_ColorCorrectUSB]  = "cc_usb",
@@ -25,6 +26,7 @@ static const char* NVS_KeyStr[kNumSettingKeys] = {
 };
 
 const SettingValue_t DefaultSettings[kNumSettingKeys] = {
+    [kSettingKey_Chinese] = { .eType = kSettingDataType_U8, .U8 = 0 },
     [kSettingKey_FrameBlend] = {
         .eType = kSettingDataType_U8,
         .U8 = 1,
@@ -131,6 +133,9 @@ OSD_Result_t Settings_Update(const SettingKey_t eKey, const uint32_t Value)
         default:
             return kOSD_Result_Err_SettingInvalidWidth;
     }
+
+    if (esp_err == ESP_OK)
+        esp_err = nvs_commit(_Handle);
 
     if (esp_err != ESP_OK)
     {

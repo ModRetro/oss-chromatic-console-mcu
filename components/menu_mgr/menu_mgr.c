@@ -1,4 +1,5 @@
 #include "menu_mgr.h"
+#include "osd_language.h"
 
 #include "osd_shared.h"
 #include "lvgl.h"
@@ -9,9 +10,12 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+LV_IMG_DECLARE(menu_palette_gbc);
+
 typedef struct MenuMgrCtx
 {
     TabID_t eCurTab;
+    lv_obj_t *localizedTitle;  // Child of the active tab image.
     MenuTab_t* pMenus[kNumTabIDs];
 } MenuMgrCtx_t;
 
@@ -101,7 +105,34 @@ static OSD_Result_t MenuMgr_Draw(void* arg)
         lv_obj_align(pTab->pImgObj , LV_ALIGN_TOP_LEFT, _MenuOrigin_px.x, _MenuOrigin_px.y);
     }
 
-    lv_img_set_src(pTab->pImgObj, pTab->pImageDesc);
+    const bool chinese = OSD_IsChinese();
+    // The stock GB palette image includes an English palette grid. The GBC
+    // variant has the same frame and an empty body for a localized grid.
+    const lv_img_dsc_t *background = (chinese && eID == kTabID_Palette)
+        ? &menu_palette_gbc : pTab->pImageDesc;
+    lv_img_set_src(pTab->pImgObj, background);
+
+    if (chinese && !_Ctx.localizedTitle) {
+        static const char *const titles[kNumTabIDs] = {
+            [kTabID_Status] = "HOME", [kTabID_Display] = "DISPLAY",
+            [kTabID_Controls] = "CONTROLS", [kTabID_Palette] = "PALETTE",
+            [kTabID_ColorTemp] = "COLOR TEMP", [kTabID_System] = "SYSTEM",
+        };
+        // Titles in the stock 143x106 menu art occupy the solid part of the banner.
+        lv_obj_t *title = lv_label_create(pTab->pImgObj);
+        lv_obj_add_style(title, OSD_GetStyleTextBlack(), 0);
+        lv_obj_set_pos(title, 11, 20);
+        lv_obj_set_size(title, 91, 12);
+        lv_obj_set_style_pad_top(title, 1, 0);
+        lv_obj_set_style_bg_color(title, eID == kTabID_Display
+            ? lv_color_hex(0xffe400) : pTab->Accent, 0);
+        lv_obj_set_style_bg_opa(title, LV_OPA_COVER, 0);
+        lv_label_set_text_static(title, OSD_Text(titles[eID]));
+        _Ctx.localizedTitle = title;
+    } else if (!chinese && _Ctx.localizedTitle) {
+        lv_obj_del(_Ctx.localizedTitle);
+        _Ctx.localizedTitle = NULL;
+    }
 
     if (pTab->Widget.fnDraw != NULL)
     {
@@ -133,6 +164,7 @@ static OSD_Result_t MenuMgr_OnButton(const Button_t Button, const ButtonState_t 
     switch (Button)
     {
         // Fall-through
+        case kButton_Start:
         case kButton_B:
         case kButton_A:
         case kButton_Down:
@@ -259,6 +291,7 @@ static OSD_Result_t MenuMgr_OnTransition(void *arg)
     {
         lv_obj_del(pTab->pImgObj);
         pTab->pImgObj = NULL;
+        _Ctx.localizedTitle = NULL;
     }
 
     return eResult;

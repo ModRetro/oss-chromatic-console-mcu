@@ -1,3 +1,4 @@
+#include "osd_language.h"
 #include "fw.h"
 
 #include "osd_shared.h"
@@ -16,7 +17,7 @@
 LV_IMG_DECLARE(img_chromatic);
 
 enum {
-    kMaxVerLen = 16,
+    kMaxVerLen = 34,
     kTextH_px  = 5,
 
     kOriginX_px = 73,  // top left corner of right section
@@ -88,7 +89,7 @@ OSD_Result_t Firmware_Draw(void* arg)
     if (_Ctx.pHeaderObj == NULL)
     {
         _Ctx.pHeaderObj = lv_label_create(pScreen);
-        lv_label_set_text(_Ctx.pHeaderObj, "SYSTEM    INFO");
+        lv_label_set_text(_Ctx.pHeaderObj, OSD_Text("SYSTEM    INFO"));
         lv_obj_align(_Ctx.pHeaderObj, LV_ALIGN_TOP_LEFT, HeaderOrigin.x, HeaderOrigin.y);
         lv_obj_add_style(_Ctx.pHeaderObj, OSD_GetStyleTextGrey(), 0);
     }

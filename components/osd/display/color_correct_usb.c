@@ -1,3 +1,4 @@
+#include "osd_language.h"
 #include "color_correct_usb.h"
 
 #include "esp_log.h"
@@ -68,7 +69,7 @@ OSD_Result_t ColorCorrectUSB_Draw(void* arg)
         lv_obj_set_style_text_align(_Ctx.pOptionTopTextObj, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_set_width(_Ctx.pOptionTopTextObj, img_option_en.header.w * 0.50);
         lv_obj_add_style(_Ctx.pOptionTopTextObj, OSD_GetStyleTextBlack(), 0);
-        lv_label_set_text(_Ctx.pOptionTopTextObj, "RAW COLOR");
+        lv_label_set_text(_Ctx.pOptionTopTextObj, OSD_Text("RAW COLOR"));
     }
 
     if (_Ctx.pOptionBtmTextObj == NULL)
@@ -79,7 +80,7 @@ OSD_Result_t ColorCorrectUSB_Draw(void* arg)
         lv_obj_set_style_text_align(_Ctx.pOptionBtmTextObj, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_set_width(_Ctx.pOptionBtmTextObj, img_option_en.header.w * 0.80);
         lv_obj_add_style(_Ctx.pOptionBtmTextObj, OSD_GetStyleTextBlack(), 0);
-        lv_label_set_text(_Ctx.pOptionBtmTextObj, "CORRECTED COLOR");
+        lv_label_set_text(_Ctx.pOptionBtmTextObj, OSD_Text("CORRECTED COLOR"));
     }
 
     return kOSD_Result_Ok;
