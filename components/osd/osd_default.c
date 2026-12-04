@@ -8,6 +8,8 @@
 #include "tab_table.h"
 #include "status/fw.h"
 #include "status/brightness.h"
+#include "status/snapshot_menu.h"
+#include "status/headphones.h"
 #include "controls/dpad_ctl.h"
 #include "controls/hotkeys.h"
 #include "palette/gbc_color_temp.h"
@@ -17,6 +19,7 @@
 #include "display/frameblend.h"
 #include "display/low_batt_icon_ctl.h"
 #include "display/screen_transit_ctl.h"
+#include "system/language.h"
 #include "system/silent.h"
 #include "system/player_num.h"
 #include "system/serial_num.h"
@@ -137,6 +140,23 @@ static void CreateMenuStatus(lv_obj_t *const pScreen)
         return;
     }
 
+    static TabItem_t Headphones = {
+        .Widget = {
+            .Name = "BLUETOOTH",
+            .fnDraw = Headphones_Draw,
+            .fnOnButton = Headphones_OnButton,
+            .fnOnTransition = Headphones_OnTransition,
+        },
+    };
+    if (Tab_AddItem(pList, &Headphones, pScreen) != kOSD_Result_Ok)
+        ESP_LOGE(TAG, "Bluetooth tab item init failed");
+
+    static TabItem_t Snapshot = {.UsesStart = true, .Widget = {
+        .Name = "SNAPSHOT", .fnDraw = SnapshotMenu_Draw,
+        .fnOnTransition = SnapshotMenu_Leave, .fnOnButton = SnapshotMenu_Button
+    }};
+    if (Tab_AddItem(pList, &Snapshot, pScreen) != kOSD_Result_Ok)
+        ESP_LOGE(TAG, "Snapshot item init failed");
 }
 
 static void CreateMenuDisplay(lv_obj_t *const pScreen)
@@ -317,6 +337,19 @@ static void CreateMenuControls(lv_obj_t *const pScreen)
     if ((eResult = Tab_AddItem(pList, &HotKeysResetEmu, pScreen)) != kOSD_Result_Ok)
     {
         ESP_LOGE(TAG, "%s tab item init failed %d", HotKeysResetEmu.Widget.Name, eResult);
+        return;
+    }
+
+    static TabItem_t HotKeysStandby = {
+        .Widget = {
+            .Name = "HK: STANDBY",
+            .fnDraw = HotKeys_DrawStandby,
+            .fnOnTransition = HotKeys_OnTransition,
+        },
+    };
+    if ((eResult = Tab_AddItem(pList, &HotKeysStandby, pScreen)) != kOSD_Result_Ok)
+    {
+        ESP_LOGE(TAG, "%s tab item init failed %d", HotKeysStandby.Widget.Name, eResult);
         return;
     }
 
@@ -512,6 +545,20 @@ static void CreateMenuSystem(lv_obj_t *const pScreen)
             ESP_LOGE(TAG, "%s tab item init failed %d", SerialNumber.Widget.Name, eResult);
             return;
         }
+    }
+
+    static TabItem_t Language = {
+        .Widget = {
+            .Name = "LANGUAGE",
+            .fnDraw = Language_Draw,
+            .fnOnButton = Language_OnButton,
+            .fnOnTransition = Language_OnTransition,
+        },
+    };
+    if ((eResult = Tab_AddItem(pList, &Language, pScreen)) != kOSD_Result_Ok)
+    {
+        ESP_LOGE(TAG, "%s tab item init failed %d", Language.Widget.Name, eResult);
+        return;
     }
 
     if ((eResult = MenuMgr_AddTab(kTabID_System, &Tab_System)) != kOSD_Result_Ok)

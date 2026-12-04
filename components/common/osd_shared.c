@@ -1,54 +1,50 @@
 #include "osd_shared.h"
+#include "osd_language.h"
 #include "color.h"
 #include "lvgl.h"
 
-LV_FONT_DECLARE(chibit_mr);
 LV_FONT_DECLARE(fingfai);
 LV_FONT_DECLARE(jf_dot_k14);
+LV_FONT_DECLARE(osd_cjk);
 
-static lv_style_t _StyleTextWhite;
-static lv_style_t _StyleTextGrey;
-static lv_style_t _StyleTextBlack;
-static lv_style_t _StyleTextWhite_L;
+enum { WHITE, GREY, BLACK, LARGE_WHITE, STYLE_COUNT };
+static lv_style_t styles[2][STYLE_COUNT];
 
 OSD_Result_t OSD_Common_Init(void)
 {
-    lv_style_init(&_StyleTextWhite);
-    lv_style_init(&_StyleTextGrey);
-    lv_style_init(&_StyleTextBlack);
-    lv_style_init(&_StyleTextWhite_L);
-
-    lv_style_set_text_color(&_StyleTextWhite, lv_color_hex(kColor_White));
-    lv_style_set_text_font(&_StyleTextWhite, &fingfai);
-
-    lv_style_set_text_color(&_StyleTextGrey,lv_color_hex(kColor_Grey));
-    lv_style_set_text_font(&_StyleTextGrey, &fingfai);
-
-    lv_style_set_text_color(&_StyleTextBlack,lv_color_hex(kColor_Black));
-    lv_style_set_text_font(&_StyleTextBlack, &fingfai);
-
-    lv_style_set_text_color(&_StyleTextWhite_L, lv_color_hex(kColor_White));
-    lv_style_set_text_font(&_StyleTextWhite_L, &jf_dot_k14);
-
+    const uint32_t colors[] = {kColor_White, kColor_Grey, kColor_Black, kColor_White};
+    for (size_t lang = 0; lang < 2; lang++) {
+        for (size_t i = 0; i < STYLE_COUNT; i++) {
+            lv_style_t *style = &styles[lang][i];
+            const lv_font_t *font = i == LARGE_WHITE ? &jf_dot_k14 : &fingfai;
+            // The large style is reserved for numbers and hardware identifiers.
+            if (lang && i != LARGE_WHITE) font = &osd_cjk;
+            lv_style_init(style);
+            // Keep inactive Chinese labels legible on the black menu background.
+            uint32_t color = lang && i == GREY ? 0xAAAAAA : colors[i];
+            lv_style_set_text_color(style, lv_color_hex(color));
+            lv_style_set_text_font(style, font);
+        }
+    }
     return kOSD_Result_Ok;
 }
 
 lv_style_t* OSD_GetStyleTextWhite(void)
 {
-    return &_StyleTextWhite;
+    return &styles[OSD_IsChinese()][WHITE];
 }
 
 lv_style_t* OSD_GetStyleTextGrey(void)
 {
-    return &_StyleTextGrey;
+    return &styles[OSD_IsChinese()][GREY];
 }
 
 lv_style_t* OSD_GetStyleTextBlack(void)
 {
-    return &_StyleTextBlack;
+    return &styles[OSD_IsChinese()][BLACK];
 }
 
 lv_style_t* OSD_GetStyleTextWhite_L(void)
 {
-    return &_StyleTextWhite_L;
+    return &styles[OSD_IsChinese()][LARGE_WHITE];
 }

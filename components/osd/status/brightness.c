@@ -1,3 +1,4 @@
+#include "osd_language.h"
 #include "brightness.h"
 
 #include "line.h"
@@ -104,7 +105,7 @@ OSD_Result_t Brightness_Draw(void* arg)
             lv_obj_set_align(_Ctx.pLowPwrWarnObj, LV_ALIGN_TOP_LEFT);
             lv_obj_set_pos(_Ctx.pLowPwrWarnObj, kLevelOffsetX_px - 5, kLevelEndPosY_px + 5);
 
-            lv_label_set_text_static(_Ctx.pLowPwrWarnObj, "POWER SAVE MODE ON,\nREPLACE BATTERIES.");
+            lv_label_set_text_static(_Ctx.pLowPwrWarnObj, OSD_Text("POWER SAVE MODE ON,\nREPLACE BATTERIES."));
         }
 
         return kOSD_Result_Ok;

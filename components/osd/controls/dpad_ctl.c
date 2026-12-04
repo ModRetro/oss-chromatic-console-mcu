@@ -1,3 +1,4 @@
+#include "osd_language.h"
 #include "dpad_ctl.h"
 #include "line.h"
 
@@ -121,7 +122,7 @@ OSD_Result_t DPadCtl_Draw(void* arg)
         lv_obj_set_style_text_align(_Ctx.pOptionTopTextObj, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_set_width(_Ctx.pOptionTopTextObj, img_option_en.header.w * 0.75);
         lv_obj_add_style(_Ctx.pOptionTopTextObj, OSD_GetStyleTextBlack(), 0);
-        lv_label_set_text(_Ctx.pOptionTopTextObj, "ALLOW ALL DIRECTIONS");
+        lv_label_set_text(_Ctx.pOptionTopTextObj, OSD_Text("ALLOW ALL DIRECTIONS"));
     }
 
     if (_Ctx.pOptionBtmTextObj == NULL)
@@ -132,7 +133,7 @@ OSD_Result_t DPadCtl_Draw(void* arg)
         lv_obj_set_style_text_align(_Ctx.pOptionBtmTextObj, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_set_width(_Ctx.pOptionBtmTextObj, img_option_en.header.w * 0.80);
         lv_obj_add_style(_Ctx.pOptionBtmTextObj, OSD_GetStyleTextBlack(), 0);
-        lv_label_set_text(_Ctx.pOptionBtmTextObj, "IGNORE DIAGONALS");
+        lv_label_set_text(_Ctx.pOptionBtmTextObj, OSD_Text("IGNORE DIAGONALS"));
     }
 
     return kOSD_Result_Ok;

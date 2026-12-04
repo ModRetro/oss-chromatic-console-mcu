@@ -5,7 +5,7 @@ idf_component_register(
         "main.c" "gfx.c" "fpga_tx.c" "fpga_rx.c" "fpga_common.c" "pwrmgr.c"
     INCLUDE_DIRS "."
     REQUIRES
-        images esp_driver_uart esp_driver_spi esp_driver_gpio nvs_flash fatfs
+        bt_audio images esp_driver_uart esp_driver_spi esp_driver_gpio nvs_flash fatfs
         common battery button osd menu_mgr settings mutex
-        console crc
+        console crc snapshot
 )

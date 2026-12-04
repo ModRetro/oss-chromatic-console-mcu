@@ -1,3 +1,4 @@
+#include "osd_language.h"
 #include "tab_list.h"
 
 #include "color.h"
@@ -108,7 +109,7 @@ OSD_Result_t TabList_Draw(void* arg)
             // Remove all styles so that the selected item is set appropriately
             lv_obj_remove_style_all(pItem->DataObj);
             lv_obj_align(pItem->DataObj, LV_ALIGN_TOP_LEFT, TextOrigin.x, TextOrigin.y);
-            lv_label_set_text_static(pItem->DataObj, pItem->Widget.Name);
+            lv_label_set_text_static(pItem->DataObj, OSD_Text(pItem->Widget.Name));
             lv_obj_move_foreground(pItem->DataObj);
 
             if (pList->pCurrent == pItem)
@@ -124,12 +125,13 @@ OSD_Result_t TabList_Draw(void* arg)
 
                     const lv_color_t AccentColor = (((Tab_DrawCtx_t*)arg)->AccentColor);
 
-                    lv_obj_set_size(pList->pSelectedObj, kRectSelectedW_px, kRectSelectedH_px);
+                    lv_obj_set_width(pList->pSelectedObj, kRectSelectedW_px);
                     lv_obj_set_pos(pList->pSelectedObj, TextOrigin.x - kRectSelectedXOffset_px, TextOrigin.y - kRectSelectedYOffset_px);
                     lv_obj_set_style_border_color(pList->pSelectedObj, AccentColor, 0);
                     lv_obj_set_style_border_width(pList->pSelectedObj, kRectBoundWidth_px, 0);
                     lv_obj_set_style_bg_opa(pList->pSelectedObj, LV_OPA_0, 0);
                 }
+                lv_obj_set_height(pList->pSelectedObj, kRectSelectedH_px + (OSD_IsChinese() ? 1 : 0));
             }
             else
             {

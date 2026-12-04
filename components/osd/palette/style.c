@@ -1,3 +1,4 @@
+#include "osd_language.h"
 #include "style.h"
 #include "palette.h"
 
@@ -71,6 +72,13 @@ typedef struct PaletteCtl {
 static const char* TAG = "PaletteCtl";
 static PaletteCtl_t _Ctx;
 
+// Chinese uses three columns of five rows; the English grid retains its
+// original two columns. Use the same row count for text and selection.
+static unsigned PaletteRows(void)
+{
+    return OSD_IsChinese() ? (kNumPalettes + 2) / 3 : kNumRows;
+}
+
 static void SaveToSettings(const StyleID_t ID );
 static void StyleOnEventDrawCb(lv_event_t * e);
 
@@ -101,7 +109,7 @@ OSD_Result_t Style_Draw(void* arg)
             lv_obj_align(pEyebrow, LV_ALIGN_TOP_LEFT, kGBCImgOffsetX_px, kGBCImgOffsetY_px);
 
             lv_obj_t* pText = lv_label_create(pItem->DataObj);
-            lv_label_set_text_static(pText, "YOUR GAME DOES\nNOT SUPPORT\nCOLOR PALETTES");
+            lv_label_set_text_static(pText, OSD_Text("YOUR GAME DOES\nNOT SUPPORT\nCOLOR PALETTES"));
             lv_obj_align(pText, LV_ALIGN_TOP_LEFT, kGBCTxtOffsetX_px, kGBCTxtOffsetY_px);
             lv_obj_add_style(pText, OSD_GetStyleTextWhite(), LV_PART_MAIN);
             lv_obj_set_width(pText, kGBCTxtW_px);
@@ -109,7 +117,7 @@ OSD_Result_t Style_Draw(void* arg)
     } else {
         const char* CellText;
 
-        if (_Ctx.HotKeyUsedAtBoot && (CurrID % kNumRows == 0) && (CurrID / kNumRows == 0))
+        if (_Ctx.HotKeyUsedAtBoot && (CurrID % PaletteRows() == 0) && (CurrID / PaletteRows() == 0))
         {
             CellText = "HOTKEY";
         }
@@ -118,20 +126,23 @@ OSD_Result_t Style_Draw(void* arg)
             CellText = pItem->Widget.Name;
         }
 
-        lv_table_set_cell_value(pTable, CurrID % kNumRows, CurrID / kNumRows, CellText);
+        lv_table_set_cell_value(pTable, CurrID % PaletteRows(), CurrID / PaletteRows(), OSD_Text(CellText));
 
         // Draw callback only needs to be added to table once
         if (!_Ctx.TableCbAdded)
         {
-            lv_table_set_col_width(pTable, 0, kTblCol0W_px);
-            lv_table_set_col_width(pTable, 1, kTblCol1W_px);
-            lv_table_set_row_cnt(pTable, kNumRows);  //Not required but avoids a lot of memory reallocation lv_table_set_set_value
-            lv_table_set_col_cnt(pTable, kNumCols);
+            const bool chinese = OSD_IsChinese();
+            lv_table_set_row_cnt(pTable, PaletteRows());
+            lv_table_set_col_cnt(pTable, chinese ? 3 : kNumCols);
+            lv_table_set_col_width(pTable, 0, chinese ? 42 : kTblCol0W_px);
+            lv_table_set_col_width(pTable, 1, chinese ? 42 : kTblCol1W_px);
+            if (chinese)
+                lv_table_set_col_width(pTable, 2, 42);
 
             lv_obj_set_style_pad_all(pTable, 0, LV_PART_ITEMS);
             lv_obj_set_style_pad_gap(pTable, 0, LV_PART_ITEMS);
-            lv_obj_set_style_pad_left(pTable, kRowPadL_px, LV_PART_ITEMS);
-            lv_obj_set_style_pad_bottom(pTable, 0, LV_PART_ITEMS);
+            lv_obj_set_style_pad_left(pTable, chinese ? 14 : kRowPadL_px, LV_PART_ITEMS);
+            lv_obj_set_style_pad_bottom(pTable, chinese ? 2 : 0, LV_PART_ITEMS);
 
             lv_obj_set_style_border_width(pTable, 0, LV_PART_MAIN);
             lv_obj_set_style_border_width(pTable, 0, LV_PART_ITEMS);
@@ -341,7 +352,7 @@ static void StyleOnEventDrawCb(lv_event_t * e)
         // pDsc->id is incremented in row-major order
         const uint32_t row = pDsc->id / lv_table_get_col_cnt(pTable);
         const uint32_t col = pDsc->id - row * lv_table_get_col_cnt(pTable);
-        const StyleID_t ID = row + (col * kNumRows);
+        const StyleID_t ID = row + (col * PaletteRows());
 
         if ((unsigned)ID < kNumPalettes)
         {

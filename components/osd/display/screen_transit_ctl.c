@@ -1,3 +1,4 @@
+#include "osd_language.h"
 #include "screen_transit_ctl.h"
 
 #include "esp_log.h"
@@ -67,7 +68,7 @@ OSD_Result_t ScreenTransitCtl_Draw(void* arg)
         lv_obj_set_style_text_align(_Ctx.pOptionTopTextObj, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_set_width(_Ctx.pOptionTopTextObj, img_option_en.header.w * 0.60);
         lv_obj_add_style(_Ctx.pOptionTopTextObj, OSD_GetStyleTextBlack(), 0);
-        lv_label_set_text(_Ctx.pOptionTopTextObj, "CLASSIC");
+        lv_label_set_text(_Ctx.pOptionTopTextObj, OSD_Text("CLASSIC"));
     }
 
     if (_Ctx.pOptionBtmTextObj == NULL)
@@ -78,7 +79,7 @@ OSD_Result_t ScreenTransitCtl_Draw(void* arg)
         lv_obj_set_style_text_align(_Ctx.pOptionBtmTextObj, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_set_width(_Ctx.pOptionBtmTextObj, img_option_en.header.w * 0.80);
         lv_obj_add_style(_Ctx.pOptionBtmTextObj, OSD_GetStyleTextBlack(), 0);
-        lv_label_set_text(_Ctx.pOptionBtmTextObj, "SMOOTH");
+        lv_label_set_text(_Ctx.pOptionBtmTextObj, OSD_Text("SMOOTH"));
     }
 
     return kOSD_Result_Ok;

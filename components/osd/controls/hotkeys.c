@@ -1,3 +1,4 @@
+#include "osd_language.h"
 #include "hotkeys.h"
 
 #include "line.h"
@@ -13,6 +14,7 @@ typedef enum HKID {
     kHKID_Brightness,
     kHKID_ColorTemp,
     kHKID_ResetEmuCore,
+    kHKID_Standby,
     kNumHotKeys
 } HKID_t;
 
@@ -20,6 +22,7 @@ typedef enum HKFlashMode {
     kHKFlash_DPadLR,
     kHKFlash_DPadUD,
     kHKFlash_ResetButtons,
+    kHKFlash_MenuOnly,
 } HKFlashMode_t;
 
 typedef struct HKEntry {
@@ -43,6 +46,11 @@ static HKEntry_t gHotKeys[kNumHotKeys] = {
         .pName = "RESET EMULATION",
         .pDescr = "MENU + B + A + START + SELECT",
         .eFlashMode = kHKFlash_ResetButtons,
+    },
+    [kHKID_Standby] = {
+        .pName = "STANDBY",
+        .pDescr = "HOLD MENU\nTAP TO WAKE",
+        .eFlashMode = kHKFlash_MenuOnly,
     }
 };
 
@@ -307,6 +315,11 @@ OSD_Result_t HotKeys_DrawResetEmulation(void* arg)
     return HotKeys_DrawForID(arg, kHKID_ResetEmuCore);
 }
 
+OSD_Result_t HotKeys_DrawStandby(void* arg)
+{
+    return HotKeys_DrawForID(arg, kHKID_Standby);
+}
+
 static OSD_Result_t HotKeys_DrawForID(void* arg, HKID_t eID)
 {
     if (arg == NULL)
@@ -325,7 +338,7 @@ static OSD_Result_t HotKeys_DrawForID(void* arg, HKID_t eID)
         lv_obj_set_style_text_align(_Ctx.pMenuTitleTextObj, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_set_width(_Ctx.pMenuTitleTextObj, kTitleW_px);
         lv_obj_add_style(_Ctx.pMenuTitleTextObj, OSD_GetStyleTextBlack(), 0);
-        lv_label_set_text_static(_Ctx.pMenuTitleTextObj, "HOT KEYS");
+        lv_label_set_text_static(_Ctx.pMenuTitleTextObj, OSD_Text("HOT KEYS"));
     }
 
     if (_Ctx.pNameTextObj == NULL)
@@ -347,12 +360,12 @@ static OSD_Result_t HotKeys_DrawForID(void* arg, HKID_t eID)
     }
 
     const HKEntry_t *const pHK = HotKeys_GetEntry(eID);
-    lv_label_set_text_static(_Ctx.pNameTextObj, pHK->pName);
+    lv_label_set_text_static(_Ctx.pNameTextObj, OSD_Text(pHK->pName));
     lv_obj_set_pos(_Ctx.pNameTextObj, kTextX_px, kTextY_px);
     lv_obj_update_layout(_Ctx.pNameTextObj);
 
     const int32_t name_h = (int32_t)lv_obj_get_height(_Ctx.pNameTextObj);
-    lv_label_set_text_static(_Ctx.pDescrTextObj, pHK->pDescr);
+    lv_label_set_text_static(_Ctx.pDescrTextObj, OSD_Text(pHK->pDescr));
     lv_obj_set_pos(_Ctx.pDescrTextObj, kTextX_px, kTextY_px + name_h + kTextGapY_px);
 
     if (++_Ctx.BlinkCounter >= kBlinkToggle_ticks)
